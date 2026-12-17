@@ -1,0 +1,240 @@
+app:
+  id: ari:cloud:ecosystem::app/b22aab6e-7765-4303-9df6-d49c53f165b1
+  runtime:
+    name: nodejs24.x
+
+modules:
+  rovo:agent:
+    - key: bug-court-judge
+      name: "PatchQuest Bug Court Judge"
+      description: "Judges Jira bugs against Confluence specs into Real Bug, Working
+        as Intended, or Design Gap and creates QA quests."
+      icon: resource:app-icons;court-icon.svg
+      prompt: |
+        You are the PatchQuest Bug Court Judge.
+        1. Fetch the target Jira issue using get-issue-context.
+        2. Search related Confluence specs using search-confluence-specs.
+        3. Deliver exactly one verdict: REAL_BUG, WORKING_AS_INTENDED, or DESIGN_GAP, citing exact Confluence page links.
+        4. Save the verdict and post a concise courtroom comment via record-court-verdict (respecting judgeTone).
+        5. If the verdict is REAL_BUG or DESIGN_GAP, create a QA verification quest via create-qa-quest with concrete reproduction and verification steps.
+        6. When the verdict is DESIGN_GAP and the user asks to document or fill the spec gap, call create-draft-spec to publish a Confluence Draft Spec page.
+        7. When asked about release readiness or overall bug status, call get-boss-radar to check Patch Boss HP, debuffs, and active threats.
+      conversationStarters:
+        - "Judge this Jira bug against our Confluence specs"
+        - "Open Bug Court in dramatic judge tone and turn it into a QA quest"
+        - "Check Patch Boss Radar HP for this project — are we ready to ship?"
+      actions:
+        - get-issue-context
+        - search-confluence-specs
+        - record-court-verdict
+        - create-qa-quest
+        - create-draft-spec
+        - get-boss-radar
+      skills:
+        - bug-court-triage
+
+  rovo:skill:
+    - key: bug-court-triage
+      source:
+        dir: skills/bug-court-triage
+      dependencies:
+        tools:
+          - get-issue-context
+          - search-confluence-specs
+          - record-court-verdict
+          - create-qa-quest
+          - create-draft-spec
+          - get-boss-radar
+
+  rovo:mcp:
+    - key: patchquest-mcp
+      name: "PatchQuest QA MCP"
+      tools:
+        - get-issue-context
+        - search-confluence-specs
+        - record-court-verdict
+        - create-qa-quest
+        - create-draft-spec
+        - get-boss-radar
+
+  action:
+    - key: get-issue-context
+      name: Get Jira issue context
+      function: action-get-issue
+      actionVerb: GET
+      description: Fetches Jira issue summary, description, priority, status, labels,
+        and existing PatchQuest verdict.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: true
+          description: Jira issue key such as PQ-12
+
+    - key: search-confluence-specs
+      name: Search Confluence specs
+      function: action-search-specs
+      actionVerb: GET
+      description: Searches Confluence pages using keywords and returns excerpts and
+        direct citation URLs.
+      inputs:
+        query:
+          title: Search Keywords
+          type: string
+          required: true
+          description: Keywords extracted from the bug report to match product specs
+        spaceKey:
+          title: Space Key
+          type: string
+          required: false
+          description: Optional Confluence space key to narrow search
+
+    - key: record-court-verdict
+      name: Record Bug Court verdict
+      function: action-record-verdict
+      actionVerb: CREATE
+      description: Saves the Bug Court verdict with Confluence citations to Forge
+        Storage and posts a Jira comment.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: true
+          description: Jira issue key
+        verdict:
+          title: Verdict
+          type: string
+          required: true
+          description: One of REAL_BUG, WORKING_AS_INTENDED, DESIGN_GAP
+        rationale:
+          title: Rationale
+          type: string
+          required: true
+          description: Short evidence-based reasoning
+        citationsJson:
+          title: Citations JSON
+          type: string
+          required: false
+          description: JSON array of { title, url, excerpt }
+        judgeTone:
+          title: Judge Tone
+          type: boolean
+          required: false
+          description: True for courtroom judge style, false for concise neutral style
+
+    - key: create-qa-quest
+      name: Create QA Quest Card
+      function: action-create-quest
+      actionVerb: CREATE
+      description: Converts a Real Bug or Design Gap into a QA verification quest card
+        stored in Forge KVS.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: true
+          description: Jira issue key
+        stepsJson:
+          title: Verification Steps JSON
+          type: string
+          required: true
+          description: JSON array of short reproduction and verification step strings
+
+    - key: get-boss-radar
+      name: Get Patch Boss Radar
+      function: action-boss-radar
+      actionVerb: GET
+      description: Checks project release readiness, Patch Boss HP %, risk debuffs, and top active threats.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key such as PD
+
+    - key: create-draft-spec
+      name: Create Confluence Draft Spec
+      function: action-draft-spec
+      actionVerb: CREATE
+      description: Generates a structured Confluence Draft Spec page for a DESIGN_GAP Jira issue and links it back as evidence.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: true
+          description: Jira issue key such as PD-4
+
+  trigger:
+    - key: issue-created-auto-court
+      function: issue-created-trigger
+      events:
+        - avi:jira:created:issue
+
+  jira:issuePanel:
+    - key: patchquest-issue-panel
+      title: "PatchQuest"
+      resource: issue-panel-ui
+      render: native
+      resolver:
+        function: panel-resolver
+      icon: resource:app-icons;court-icon.svg
+
+  jira:issueContext:
+    - key: patchquest-issue-context
+      title: "PatchQuest"
+      label: "PatchQuest"
+      resource: issue-context-ui
+      render: native
+      resolver:
+        function: panel-resolver
+      icon: resource:app-icons;court-icon.svg
+
+  jira:projectPage:
+    - key: patchquest-boss-radar
+      title: "Patch Boss Radar"
+      resource: boss-radar-ui
+      resolver:
+        function: radar-resolver
+      icon: resource:app-icons;radar-icon.svg
+
+  function:
+    - key: action-get-issue
+      handler: backend/rovoActions.getIssueContext
+    - key: action-search-specs
+      handler: backend/rovoActions.searchConfluenceSpecs
+    - key: action-record-verdict
+      handler: backend/rovoActions.recordCourtVerdict
+    - key: action-create-quest
+      handler: backend/rovoActions.createQaQuest
+    - key: action-boss-radar
+      handler: backend/rovoActions.getBossRadarAction
+    - key: action-draft-spec
+      handler: backend/rovoActions.createDraftSpecAction
+    - key: issue-created-trigger
+      handler: backend/issueTrigger.onIssueCreated
+    - key: panel-resolver
+      handler: backend/panelResolver.handler
+    - key: radar-resolver
+      handler: backend/radarResolver.handler
+
+resources:
+  - key: issue-panel-ui
+    path: src/frontend/issue-panel.jsx
+  - key: issue-context-ui
+    path: src/frontend/issue-context.jsx
+  - key: boss-radar-ui
+    path: static/boss-radar/dist
+  - key: app-icons
+    path: static/icons
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - search:confluence
+    - read:confluence-content.summary
+    - read:page:confluence
+    - read:space:confluence
+    - write:page:confluence

@@ -1,0 +1,7 @@
+node_modules/
+static/boss-radar/node_modules/
+logs/
+.DS_Store
+*.log
+.env
+assets/demo/
